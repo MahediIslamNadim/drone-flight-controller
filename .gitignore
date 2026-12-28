@@ -1,7 +1,7 @@
 # Python
 __pycache__/
-*.pyc
-*.pyo
+*.py[cod]
+*$py.class
 *.egg-info/
 dist/
 build/
@@ -11,14 +11,15 @@ build/
 venv/
 env/
 
-# Arduino
+# Arduino / Embedded builds
 *.o
 *.a
 *.elf
 *.hex
-build/
+*.bin
+*.map
 
-# IDE
+# IDE & Editors
 .idea/
 .vscode/
 *.swp
@@ -29,25 +30,15 @@ build/
 .DS_Store
 Thumbs.db
 
-# Logs
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+
+# Logs & Runtime Output
 *.log
 gui_stderr.txt
 gui_stdout.txt
 
-# Calibration data
+# Local Calibration Data
 calibration_*.json
-
-# Aider
-.aider*
-
-# Other projects (not part of this repo)
-.claude/
-AI_project/
-ARIA/
-BugHunting/
-Nadim Shows/
-NexStudy/
-QRManager/
-QRManager_recovery/
-ShopEye.7z
-.venv/
