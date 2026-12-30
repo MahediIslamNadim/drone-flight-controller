@@ -2,6 +2,7 @@
 #include "config.h"
 #include "globals.h"
 #include <Arduino.h>
+#include <string.h>
 
 void mavSendHeader(uint8_t msg_id, uint8_t length) {
     Serial.write(0xFE);
@@ -13,6 +14,7 @@ void mavSendHeader(uint8_t msg_id, uint8_t length) {
 }
 
 uint8_t mavChecksum(uint8_t *buf, uint8_t len) {
+    if (!buf) return 0;
     uint8_t sum = 0;
     for (uint8_t i = 0; i < len; i++) sum ^= buf[i];
     return sum;
@@ -20,10 +22,13 @@ uint8_t mavChecksum(uint8_t *buf, uint8_t len) {
 
 void sendHeartbeat() {
     uint8_t buf[9];
-    buf[0] = 0; buf[1] = 0; buf[2] = 0;
-    buf[3] = 0; buf[4] = 0; buf[5] = 0; buf[6] = 0;
-    buf[7] = motors.armed ? 4 : 0;
-    buf[8] = 3;
+    uint32_t custom_mode = (uint32_t)fd.flight_mode;
+    buf[0] = 2; // MAV_TYPE_QUADROTOR
+    buf[1] = 3; // MAV_AUTOPILOT_ARDUPILOTMEGA
+    buf[2] = motors.armed ? 0x80 : 0x00; // base_mode armed flag
+    memcpy(buf + 3, &custom_mode, 4);
+    buf[7] = motors.armed ? 4 : 3; // MAV_STATE_ACTIVE / STANDBY
+    buf[8] = 3; // mavlink_version
     mavSendHeader(MAVLINK_MSG_ID_HEARTBEAT, 9);
     Serial.write(buf, 9);
     Serial.write(mavChecksum(buf, 9));
@@ -80,7 +85,7 @@ void sendRCChannels() {
     uint32_t boot_ms = millis();
     memcpy(buf + 0, &boot_ms, 4);
     for (uint8_t i = 0; i < 8; i++) {
-        uint16_t ch = rc.channels[i];
+        uint16_t ch = (i < RC_CHANNELS) ? rc.channels[i] : 0;
         memcpy(buf + 4 + i * 2, &ch, 2);
     }
     buf[20] = 0;
@@ -90,15 +95,15 @@ void sendRCChannels() {
 }
 
 void sendServoOutput() {
-    uint8_t buf[16];
+    uint8_t buf[17];
     buf[0] = 0;
     uint16_t servo_out[8] = {motors.m1, motors.m2, motors.m3, motors.m4, 0, 0, 0, 0};
     for (uint8_t i = 0; i < 8; i++) {
         memcpy(buf + 1 + i * 2, &servo_out[i], 2);
     }
-    mavSendHeader(MAVLINK_MSG_ID_SERVO_OUTPUT_RAW, 16);
-    Serial.write(buf, 16);
-    Serial.write(mavChecksum(buf, 16));
+    mavSendHeader(MAVLINK_MSG_ID_SERVO_OUTPUT_RAW, 17);
+    Serial.write(buf, 17);
+    Serial.write(mavChecksum(buf, 17));
 }
 
 void sendSysStatus() {

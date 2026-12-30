@@ -1,0 +1,3 @@
+#ifndef HOST_CMD_TEST_EEPROM_H
+#define HOST_CMD_TEST_EEPROM_H
+#endif

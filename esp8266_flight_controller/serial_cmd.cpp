@@ -9,20 +9,25 @@
 #include "battery.h"
 #include <Arduino.h>
 #include <Wire.h>
+#include <ctype.h>
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
 
 static unsigned long motor_test_start = 0;
 #define MOTOR_TEST_TIMEOUT_MS 5000
 
-static void handleParamSet(char* args) {
-    char name[32];
-    float val;
-    if (sscanf(args, "%s %f", name, &val) != 2) {
+static void handleParamSet(const char* args) {
+    char name[32] = {0};
+    float val = 0.0f;
+    if (!args || sscanf(args, "%31s %f", name, &val) != 2 || !isfinite(val)) {
         Serial.println("Usage: PARAM_SET NAME VALUE");
         return;
     }
     char upper[32];
-    uint8_t len = strlen(name);
-    for (uint8_t i = 0; i < len; i++) upper[i] = toupper(name[i]);
+    size_t len = strlen(name);
+    if (len >= sizeof(upper)) len = sizeof(upper) - 1;
+    for (size_t i = 0; i < len; i++) upper[i] = (char)toupper((unsigned char)name[i]);
     upper[len] = 0;
 
     if (strcmp(upper, "RATE_ROLL_P") == 0) { pid_rate_roll.kp = val; }
@@ -43,21 +48,30 @@ static void handleParamSet(char* args) {
     else if (strcmp(upper, "MAX_ALTITUDE") == 0) { eeprom_data.max_altitude = val; }
     else if (strcmp(upper, "MAX_DISTANCE") == 0) { eeprom_data.max_distance = val; }
     else if (strcmp(upper, "BAT_VOLT_MIN") == 0) { eeprom_data.bat_voltage_min = val; }
-    else if (strcmp(upper, "THROTTLE_EXPO") == 0) { eeprom_data.throttle_expo = val; }
-    else if (strcmp(upper, "MODE_CHANNEL") == 0) { eeprom_data.mode_channel = (uint8_t)val; }
-    else if (strcmp(upper, "BATTERY_CAPACITY") == 0) { eeprom_data.battery_capacity_mah = (uint16_t)val; }
-    else if (strcmp(upper, "FAILSAFE_ACTION") == 0) { eeprom_data.failsafe_action = (uint8_t)val; }
-    else if (strcmp(upper, "GEOFENCE_RADIUS") == 0) { eeprom_data.geofence_radius = val; }
+    else if (strcmp(upper, "THROTTLE_EXPO") == 0) { eeprom_data.throttle_expo = constrain(val, 0.0f, 1.0f); }
+    else if (strcmp(upper, "MODE_CHANNEL") == 0) {
+        if (val < 0.0f || val >= (float)RC_CHANNELS) {
+            Serial.printf("Invalid MODE_CHANNEL: %.0f (must be 0-%d)\n", val, RC_CHANNELS - 1);
+            return;
+        }
+        eeprom_data.mode_channel = (uint8_t)val;
+    }
+    else if (strcmp(upper, "BATTERY_CAPACITY") == 0) { eeprom_data.battery_capacity_mah = (uint16_t)constrain(val, 0.0f, 65535.0f); }
+    else if (strcmp(upper, "FAILSAFE_ACTION") == 0) { eeprom_data.failsafe_action = (uint8_t)constrain(val, 0.0f, 3.0f); }
+    else if (strcmp(upper, "GEOFENCE_RADIUS") == 0) { eeprom_data.geofence_radius = val < 0.0f ? 0.0f : val; }
     else { Serial.printf("Unknown param: %s\n", name); return; }
     Serial.printf("OK: %s = %.4f\n", name, val);
 }
 
-static void handleParamGet(char* args) {
+static void handleParamGet(const char* args) {
     char name[32] = {0};
-    sscanf(args, "%31s", name);
+    if (args) {
+        sscanf(args, "%31s", name);
+    }
     char upper[32];
-    uint8_t len = strlen(name);
-    for (uint8_t i = 0; i < len; i++) upper[i] = toupper(name[i]);
+    size_t len = strlen(name);
+    if (len >= sizeof(upper)) len = sizeof(upper) - 1;
+    for (size_t i = 0; i < len; i++) upper[i] = (char)toupper((unsigned char)name[i]);
     upper[len] = 0;
 
     if (len == 0 || strcmp(upper, "ALL") == 0) {
@@ -118,9 +132,11 @@ static void handleParamGet(char* args) {
 }
 
 void handleSerialCommand(char* cmd) {
+    if (!cmd) return;
     char upper[128];
-    uint8_t len = strlen(cmd);
-    for (uint8_t i = 0; i < len; i++) upper[i] = toupper(cmd[i]);
+    size_t raw_len = strlen(cmd);
+    size_t len = raw_len < sizeof(upper) ? raw_len : (sizeof(upper) - 1);
+    for (size_t i = 0; i < len; i++) upper[i] = (char)toupper((unsigned char)cmd[i]);
     upper[len] = 0;
     if (strncmp(upper, "HELP", 4) == 0) {
         Serial.println("=== ESP8266 Flight Controller ===");
@@ -181,8 +197,9 @@ void handleSerialCommand(char* cmd) {
         Serial.println("DISARMED");
     }
     else if (strncmp(upper, "MOTOR", 5) == 0) {
-        int m1, m2, m3, m4;
-        if (sscanf(cmd + 6, "%d %d %d %d", &m1, &m2, &m3, &m4) == 4) {
+        int m1 = 0, m2 = 0, m3 = 0, m4 = 0;
+        const char* args = (raw_len > 5) ? (cmd + 5) : "";
+        if (sscanf(args, "%d %d %d %d", &m1, &m2, &m3, &m4) == 4) {
             if (rc.channels[2] > ARM_THROTTLE_MAX) {
                 Serial.println("Safety: throttle must be low for motor test");
                 return;
@@ -196,14 +213,17 @@ void handleSerialCommand(char* cmd) {
             motorWriteAll(motors.test_values[0], motors.test_values[1], motors.test_values[2], motors.test_values[3]);
             Serial.printf("Motors: %d %d %d %d (auto-off in %ds)\n", m1, m2, m3, m4, MOTOR_TEST_TIMEOUT_MS / 1000);
         } else {
-            motors.test_mode = false; motor_test_start = 0;
+            motors.test_mode = false; motors.armed = false; fd.armed = false; motor_test_start = 0;
             motorWriteAll(MOTOR_MINPWM, MOTOR_MINPWM, MOTOR_MINPWM, MOTOR_MINPWM);
             Serial.println("Motor test OFF");
         }
     }
     else if (strncmp(upper, "SET_PID", 7) == 0) {
-        char target[32]; float kp, ki, kd;
-        if (sscanf(cmd + 8, "%s %f %f %f", target, &kp, &ki, &kd) == 3) {
+        char target[32] = {0};
+        float kp = 0.0f, ki = 0.0f, kd = 0.0f;
+        const char* args = (raw_len > 7) ? (cmd + 7) : "";
+        if (sscanf(args, "%31s %f %f %f", target, &kp, &ki, &kd) == 4 &&
+            isfinite(kp) && isfinite(ki) && isfinite(kd)) {
             PIDController *pid = NULL;
             if (strcmp(target, "rate_roll") == 0) pid = &pid_rate_roll;
             else if (strcmp(target, "rate_pitch") == 0) pid = &pid_rate_pitch;
@@ -221,7 +241,11 @@ void handleSerialCommand(char* cmd) {
         Serial.printf("Ang P:  %.4f %.4f %.4f\n", pid_angle_pitch.kp, pid_angle_pitch.ki, pid_angle_pitch.kd);
     }
     else if (strncmp(upper, "RESET", 5) == 0) { eepromLoadDefaults(); eepromSave(); Serial.println("Reset done"); }
-    else if (strncmp(upper, "LOG", 3) == 0) { int e; if (sscanf(cmd + 4, "%d", &e) == 1) { log_enable = (e != 0); Serial.printf("Log %s\n", log_enable ? "ON" : "OFF"); } }
+    else if (strncmp(upper, "LOG", 3) == 0) {
+        int e = 0;
+        const char* args = (raw_len > 3) ? (cmd + 3) : "";
+        if (sscanf(args, "%d", &e) == 1) { log_enable = (e != 0); Serial.printf("Log %s\n", log_enable ? "ON" : "OFF"); }
+    }
     else if (strncmp(upper, "SAVE", 4) == 0) {
         eeprom_data.pid_rate_roll = pid_rate_roll; eeprom_data.pid_rate_pitch = pid_rate_pitch;
         eeprom_data.pid_rate_yaw = pid_rate_yaw; eeprom_data.pid_angle_roll = pid_angle_roll;
@@ -248,13 +272,15 @@ void handleSerialCommand(char* cmd) {
         }
     }
     else if (strncmp(upper, "BETA", 4) == 0) {
-        float b; if (sscanf(cmd + 5, "%f", &b) == 1) { madgwick_beta = b; Serial.printf("Beta: %.4f\n", b); }
+        float b = 0.0f;
+        const char* args = (raw_len > 4) ? (cmd + 4) : "";
+        if (sscanf(args, "%f", &b) == 1 && isfinite(b) && b > 0.0f) { madgwick_beta = b; Serial.printf("Beta: %.4f\n", b); }
     }
     else if (strncmp(upper, "PARAM_SET", 9) == 0) {
-        handleParamSet(cmd + 10);
+        handleParamSet(raw_len > 9 ? (cmd + 9) : "");
     }
     else if (strncmp(upper, "PARAM_GET", 9) == 0) {
-        handleParamGet(cmd + 10);
+        handleParamGet(raw_len > 9 ? (cmd + 9) : "");
     }
     else if (strncmp(upper, "PARAM_SAVE", 10) == 0) {
         eeprom_data.pid_rate_roll = pid_rate_roll;
@@ -274,7 +300,7 @@ void handleSerialCommand(char* cmd) {
         eepromSave();
         Serial.println("Params reset to defaults");
     }
-    else if (strlen(cmd) > 0) {
+    else if (raw_len > 0) {
         Serial.printf("Unknown: %s\n", cmd);
     }
 }
@@ -293,7 +319,10 @@ void handleSerial() {
         }
     }
     if (motors.test_mode && motor_test_start > 0 && millis() - motor_test_start > MOTOR_TEST_TIMEOUT_MS) {
-        motors.test_mode = false; motor_test_start = 0;
+        motors.test_mode = false;
+        motors.armed = false;
+        fd.armed = false;
+        motor_test_start = 0;
         motorWriteAll(MOTOR_MINPWM, MOTOR_MINPWM, MOTOR_MINPWM, MOTOR_MINPWM);
         Serial.println("Motor test: auto-timeout");
     }
