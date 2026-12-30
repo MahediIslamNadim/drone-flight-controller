@@ -1,0 +1,3 @@
+#ifndef HOST_TEST_ESP8266WIFI_H
+#define HOST_TEST_ESP8266WIFI_H
+#endif

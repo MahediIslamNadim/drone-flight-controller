@@ -6,7 +6,8 @@
 #include <Arduino.h>
 
 void flightModeUpdate() {
-    uint16_t mode_pwm = rc.channels[eeprom_data.mode_channel];
+    uint8_t mode_ch = (eeprom_data.mode_channel < RC_CHANNELS) ? eeprom_data.mode_channel : 4;
+    uint16_t mode_pwm = rc.channels[mode_ch];
     if (mode_pwm < 1250) fd.flight_mode = MODE_STABILIZE;
     else if (mode_pwm < 1750) fd.flight_mode = MODE_ACRO;
     else if (mode_pwm < 2000) fd.flight_mode = MODE_ALTHOLD;
@@ -23,7 +24,7 @@ void stabilizeControl() {
     float pitch_rate_target = pidUpdate(&pid_angle_pitch, pitch_angle_error, 1.0f / LOOP_FREQ_HZ);
     float roll_rate_error = roll_rate_target - fd.gyro.x * RAD_TO_DEG;
     float pitch_rate_error = pitch_rate_target - fd.gyro.y * RAD_TO_DEG;
-    float yaw_rate_error = map((float)rc.channels[3], 1000.0f, 2000.0f, -200.0f, 200.0f) - fd.gyro.z * RAD_TO_DEG;
+    float yaw_rate_error = map((float)rc.channels[3], 1000.0f, 2000.0f, -200.0f, 2000.0f > 0 ? 200.0f : 200.0f) - fd.gyro.z * RAD_TO_DEG;
     float roll_output = pidUpdate(&pid_rate_roll, roll_rate_error, 1.0f / LOOP_FREQ_HZ);
     float pitch_output = pidUpdate(&pid_rate_pitch, pitch_rate_error, 1.0f / LOOP_FREQ_HZ);
     float yaw_output = pidUpdate(&pid_rate_yaw, yaw_rate_error, 1.0f / LOOP_FREQ_HZ);
