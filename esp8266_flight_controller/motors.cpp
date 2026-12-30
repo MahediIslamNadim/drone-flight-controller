@@ -2,6 +2,7 @@
 #include "config.h"
 #include "globals.h"
 #include <Arduino.h>
+#include <math.h>
 
 void motorInit() {
     pinMode(PIN_MOTOR1, OUTPUT);
@@ -36,10 +37,20 @@ void motorMix(float throttle, float roll, float pitch, float yaw) {
         motorWriteAll(motors.test_values[0], motors.test_values[1], motors.test_values[2], motors.test_values[3]);
         return;
     }
-    float t = throttle;
-    if (eeprom_data.throttle_expo > 0.0f) {
-        t = t * (1.0f - eeprom_data.throttle_expo) + t * t * t * eeprom_data.throttle_expo;
+    if (isnan(throttle) || isinf(throttle)) throttle = (float)MOTOR_MINPWM;
+    if (isnan(roll) || isinf(roll)) roll = 0.0f;
+    if (isnan(pitch) || isinf(pitch)) pitch = 0.0f;
+    if (isnan(yaw) || isinf(yaw)) yaw = 0.0f;
+
+    float t = constrain(throttle, (float)MOTOR_MINPWM, (float)MOTOR_MAXPWM);
+    float expo = constrain(eeprom_data.throttle_expo, 0.0f, 1.0f);
+    if (expo > 0.0f) {
+        float span = (float)(MOTOR_MAXPWM - MOTOR_MINPWM);
+        float norm = (t - (float)MOTOR_MINPWM) / span;
+        float shaped = norm * (1.0f - expo) + norm * norm * norm * expo;
+        t = (float)MOTOR_MINPWM + shaped * span;
     }
+
     float m1 = t - roll + pitch - yaw;
     float m2 = t + roll + pitch + yaw;
     float m3 = t - roll - pitch + yaw;
