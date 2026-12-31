@@ -1,0 +1,3 @@
+#ifndef STUB_ESP8266_WIFI_H
+#define STUB_ESP8266_WIFI_H
+#endif
