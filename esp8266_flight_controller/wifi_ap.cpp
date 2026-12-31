@@ -4,6 +4,9 @@
 #include "serial_cmd.h"
 #include <ESP8266WiFi.h>
 #include <ESP8266WebServer.h>
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
 
 const char WEB_PAGE[] PROGMEM = R"rawliteral(
 <!DOCTYPE html>
@@ -37,8 +40,8 @@ button:hover{background:#0ff}
 <div id="log"></div>
 <script>
 function $(id){return document.getElementById(id)}
-function cmd(c){fetch('/cmd?c='+c).then(r=>r.text()).then(t=>{addLog('CMD: '+c);addLog(t)})}
-function addLog(t){var l=$('log');l.innerHTML+=t+'<br>';l.scrollTop=l.scrollHeight}
+function cmd(c){fetch('/cmd?c='+encodeURIComponent(c)).then(r=>r.text()).then(t=>{addLog('CMD: '+c);addLog(t)}).catch(function(){})}
+function addLog(t){var l=$('log');var d=document.createElement('div');d.textContent=t;l.appendChild(d);l.scrollTop=l.scrollHeight}
 function update(){
 fetch('/data').then(r=>r.json()).then(d=>{
 $('armed').textContent=d.armed?'YES':'NO';
@@ -47,7 +50,7 @@ $('batt').textContent=d.voltage.toFixed(2)+'V';
 $('roll').textContent=(d.roll*57.3).toFixed(1);
 $('pitch').textContent=(d.pitch*57.3).toFixed(1);
 $('yaw').textContent=(d.yaw*57.3).toFixed(1);
-}).catch(e{})}
+}).catch(function(){})}
 setInterval(update,200);
 </script>
 </body>
@@ -85,7 +88,14 @@ void handleData() {
 void handleCmd() {
     if (server.hasArg("c")) {
         String cmd = server.arg("c");
-        handleSerialCommand((char*)cmd.c_str());
+        if (cmd.length() == 0 || cmd.length() >= 128) {
+            server.send(400, "text/plain", "Invalid command length");
+            return;
+        }
+        char buf[128];
+        memcpy(buf, cmd.c_str(), cmd.length());
+        buf[cmd.length()] = '\0';
+        handleSerialCommand(buf);
         server.send(200, "text/plain", "OK: " + cmd);
     } else { server.send(400, "text/plain", "Missing c"); }
 }
@@ -104,7 +114,14 @@ void handleParams() {
 void handleSet() {
     if (server.hasArg("pid") && server.hasArg("val")) {
         String pid_name = server.arg("pid");
-        float val = server.arg("val").toFloat();
+        String val_str = server.arg("val");
+        const char *raw = val_str.c_str();
+        char *endptr = NULL;
+        float val = strtof(raw, &endptr);
+        if (endptr == raw || *endptr != '\0' || !isfinite(val) || val < 0.0f || val > 1000.0f) {
+            server.send(400, "text/plain", "Invalid PID value");
+            return;
+        }
         PIDController *pid = NULL;
         if (pid_name == "rate_roll") pid = &pid_rate_roll;
         else if (pid_name == "rate_pitch") pid = &pid_rate_pitch;
