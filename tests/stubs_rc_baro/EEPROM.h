@@ -1,0 +1,3 @@
+#ifndef HOST_RC_BARO_EEPROM_H
+#define HOST_RC_BARO_EEPROM_H
+#endif
